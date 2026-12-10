@@ -401,6 +401,118 @@ void main() {
       expect(find.text('You need to pay Subhajit'), findsOneWidget);
       expect(find.text('₹47.50'), findsOneWidget);
     });
+
+    testWidgets('GroupDetailScreen expands expense card on tap to show who it is split between', (tester) async {
+      final fakeAuth = FakeAuthService(); // alice@example.com
+
+      final testGroup = GroupModel(
+        id: 'g3',
+        name: 'Till 2028',
+        description: 'Roommates',
+        createdBy: 'u_alice',
+        createdByName: 'Alice',
+        createdByEmail: 'alice@example.com',
+        totalSpend: 200.0,
+        myNetBalance: 100.0,
+        expenseCount: 1,
+        acceptedMemberCount: 2,
+        members: [
+          GroupMemberModel(email: 'alice@example.com', name: 'Alice', status: 'accepted', role: 'admin'),
+          GroupMemberModel(email: 'subhajit@example.com', name: 'Subhajit', status: 'accepted', role: 'member'),
+        ],
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
+
+      final analytics = ExpenseAnalyticsReport(
+        totalSpend: 200.0,
+        expenseCount: 1,
+        myTotalPaid: 200.0,
+        myTotalShare: 100.0,
+        myNetBalance: 100.0,
+        categoryBreakdown: [
+          CategoryBreakdown(category: 'Groceries', totalAmount: 200.0, percentage: 100.0),
+        ],
+        memberBreakdown: [
+          MemberBreakdown(
+            name: 'Alice',
+            email: 'alice@example.com',
+            totalPaid: 200.0,
+            totalShare: 100.0,
+            netBalance: 100.0,
+            percentageOfTotalPaid: 100.0,
+          ),
+          MemberBreakdown(
+            name: 'Subhajit',
+            email: 'subhajit@example.com',
+            totalPaid: 0.0,
+            totalShare: 100.0,
+            netBalance: -100.0,
+            percentageOfTotalPaid: 0.0,
+          ),
+        ],
+        settlements: const [],
+      );
+
+      final expense = ExpenseModel(
+        id: 'exp_egg',
+        groupId: 'g3',
+        title: 'Egg',
+        amount: 200.0,
+        category: 'Groceries',
+        paidByUserId: 'u_alice',
+        paidByName: 'Alice',
+        paidByEmail: 'alice@example.com',
+        splits: [
+          ExpenseSplitModel(email: 'alice@example.com', name: 'Alice', shareAmount: 100.0),
+          ExpenseSplitModel(email: 'subhajit@example.com', name: 'Subhajit', shareAmount: 100.0),
+        ],
+        note: '',
+        date: DateTime(2026, 12, 5),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authServiceProvider.overrideWithValue(fakeAuth),
+            groupDetailProvider('g3').overrideWith((ref) async => (
+                  group: testGroup,
+                  membershipStatus: 'accepted',
+                  role: 'admin',
+                  analytics: analytics,
+                  expenses: [expense],
+                )),
+          ],
+          child: const MaterialApp(
+            home: GroupDetailScreen(groupId: 'g3'),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      // Collapsed state: shows split count badge, hides breakdown
+      expect(find.text('Egg'), findsOneWidget);
+      expect(find.text('2'), findsAtLeastNWidgets(1));
+      expect(find.text('Split between 2 people'), findsNothing);
+      expect(find.text('Alice (You)'), findsNothing);
+      expect(find.text('Subhajit'), findsNothing);
+
+      // Tap to expand
+      await tester.tap(find.text('Egg'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Split between 2 people'), findsOneWidget);
+      expect(find.text('Alice (You)'), findsOneWidget);
+      expect(find.text('Subhajit'), findsOneWidget);
+      expect(find.text('₹100'), findsNWidgets(3));
+
+      // Tap again to collapse
+      await tester.tap(find.text('Egg'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Split between 2 people'), findsNothing);
+    });
   });
 }
 

@@ -23,6 +23,7 @@ class GroupDetailScreen extends ConsumerStatefulWidget {
 
 class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  final Set<String> _expandedExpenseIds = {};
 
   @override
   void initState() {
@@ -555,99 +556,245 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> with Sing
       itemCount: expenses.length,
       itemBuilder: (context, index) {
         final exp = expenses[index];
-        final isPayer = exp.paidByEmail.toLowerCase() == myEmail;
-        final dateStr = AppDateUtils.formatShortDate(
-          '${exp.date.year}-${exp.date.month.toString().padLeft(2, '0')}-${exp.date.day.toString().padLeft(2, '0')}',
-        );
+        final expenseKey = exp.id.isNotEmpty
+            ? exp.id
+            : '${exp.title}_${exp.date.toIso8601String()}_$index';
+        return _buildExpenseCard(exp, expenseKey, myEmail, theme);
+      },
+    );
+  }
 
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: NeumorphicContainer(
-            borderRadius: 18,
-            padding: const EdgeInsets.all(16),
-            child: Row(
+  void _toggleExpenseExpanded(String expenseKey) {
+    setState(() {
+      if (_expandedExpenseIds.contains(expenseKey)) {
+        _expandedExpenseIds.remove(expenseKey);
+      } else {
+        _expandedExpenseIds.add(expenseKey);
+      }
+    });
+  }
+
+  Widget _buildExpenseCard(ExpenseModel exp, String expenseKey, String myEmail, dynamic theme) {
+    final isPayer = exp.paidByEmail.toLowerCase() == myEmail;
+    final isExpanded = _expandedExpenseIds.contains(expenseKey);
+    final dateStr = AppDateUtils.formatShortDate(
+      '${exp.date.year}-${exp.date.month.toString().padLeft(2, '0')}-${exp.date.day.toString().padLeft(2, '0')}',
+    );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _toggleExpenseExpanded(expenseKey),
+        child: NeumorphicContainer(
+          borderRadius: 18,
+          padding: const EdgeInsets.all(16),
+          child: AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Category Icon
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: theme.accent.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(_getCategoryIcon(exp.category), color: theme.accent, size: 22),
-                ),
-                const SizedBox(width: 14),
-
-                // Details
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        exp.title,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: theme.text,
-                        ),
+                Row(
+                  children: [
+                    // Category Icon
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: theme.accent.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                      const SizedBox(height: 4),
-                      Row(
+                      child: Icon(_getCategoryIcon(exp.category), color: theme.accent, size: 22),
+                    ),
+                    const SizedBox(width: 14),
+
+                    // Details
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            isPayer ? 'You paid' : '${exp.paidByName} paid',
+                            exp.title,
                             style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: isPayer ? Colors.green[400] : theme.secondaryText,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: theme.text,
                             ),
                           ),
-                          Text(' • $dateStr', style: TextStyle(fontSize: 11, color: theme.secondaryText)),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  isPayer ? 'You paid' : '${exp.paidByName} paid',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: isPayer ? Colors.green[400] : theme.secondaryText,
+                                  ),
+                                ),
+                              ),
+                              Text(' • $dateStr', style: TextStyle(fontSize: 11, color: theme.secondaryText)),
+                            ],
+                          ),
+                          if (exp.note.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              exp.note,
+                              maxLines: isExpanded ? null : 1,
+                              overflow: isExpanded ? null : TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: theme.secondaryText),
+                            ),
+                          ],
                         ],
                       ),
-                      if (exp.note.isNotEmpty) ...[
-                        const SizedBox(height: 4),
+                    ),
+
+                    const SizedBox(width: 8),
+
+                    // Amount & Actions
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
                         Text(
-                          exp.note,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: theme.secondaryText),
+                          CurrencyUtils.formatCurrency(exp.amount, '₹'),
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: theme.text,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (isPayer) ...[
+                              GestureDetector(
+                                onTap: () => _handleDeleteExpense(exp),
+                                child: Text(
+                                  'Delete',
+                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.red[300]),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            if (exp.splits.isNotEmpty) ...[
+                              Icon(Icons.people_outline_rounded, size: 13, color: theme.secondaryText),
+                              const SizedBox(width: 2),
+                              Text(
+                                '${exp.splits.length}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: theme.secondaryText,
+                                ),
+                              ),
+                            ],
+                            AnimatedRotation(
+                              turns: isExpanded ? 0.5 : 0.0,
+                              duration: const Duration(milliseconds: 200),
+                              child: Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 16,
+                                color: theme.secondaryText,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
-                    ],
-                  ),
-                ),
-
-                // Amount & Actions
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      CurrencyUtils.formatCurrency(exp.amount, '₹'),
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: theme.text,
-                      ),
                     ),
-                    if (isPayer) ...[
-                      const SizedBox(height: 4),
-                      GestureDetector(
-                        onTap: () => _handleDeleteExpense(exp),
-                        child: Text(
-                          'Delete',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.red[300]),
-                        ),
-                      ),
-                    ],
                   ],
                 ),
+                if (isExpanded) _buildSplitBreakdown(exp, myEmail, theme),
               ],
             ),
           ),
-        );
-      },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSplitBreakdown(ExpenseModel exp, String myEmail, dynamic theme) {
+    final splitCount = exp.splits.length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Divider(height: 1, thickness: 1, color: theme.cardBorder),
+        ),
+        if (exp.splits.isEmpty)
+          Text(
+            'No split details available',
+            style: TextStyle(fontSize: 12, color: theme.secondaryText),
+          )
+        else ...[
+          Text(
+            'Split between $splitCount ${splitCount == 1 ? 'person' : 'people'}',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.4,
+              color: theme.secondaryText,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...exp.splits.map((split) {
+            final isMe = split.email.toLowerCase() == myEmail;
+            final displayName = split.name.isNotEmpty ? split.name : split.email;
+            final initial = displayName.isNotEmpty ? displayName[0].toUpperCase() : '?';
+
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: [
+                  Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      color: theme.accent.withValues(alpha: 0.14),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Center(
+                      child: Text(
+                        initial,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: theme.accent,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      isMe ? '$displayName (You)' : displayName,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: isMe ? FontWeight.w700 : FontWeight.w500,
+                        color: theme.text,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    CurrencyUtils.formatCurrency(split.shareAmount, '₹'),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: theme.text,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ],
     );
   }
 

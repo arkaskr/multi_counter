@@ -1,8 +1,8 @@
 {
-  "versionName": "1.4.0",
-  "versionCode": 6,
+  "versionName": "1.4.1",
+  "versionCode": 7,
   "forceUpdate": true,
-  "releaseNotes": "• App rebranded to Multi Counter\n• New dark theme multi-module launcher icon\n• Customizable billing checkpoint management: inclusive vs start-after mode with live impact preview\n• Production Calorie Counter & Nutrition module with offline sync and AI Diet Planner",
-  "apkUrl": "https://github.com/arkaskr/multi_counter/releases/download/v1.4.0/app-release.apk",
-  "sha256": "28b2649d7dd9b765d7c08e134e2abe87e8cb887a53b8d78a088a69a74557d224"
+  "releaseNotes": "• Expandable group expense cards: tap any expense to see who it was split between and each member's share",
+  "apkUrl": "https://github.com/arkaskr/multi_counter/releases/download/v1.4.1/app-release.apk",
+  "sha256": ""
 }

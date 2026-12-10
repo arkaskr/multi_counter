@@ -2,7 +2,7 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'Multi Counter';
-  static const String appVersion = '1.4.0';
+  static const String appVersion = '1.4.1';
 
   // Default Settings
   static const double defaultUnitAmount = 55.0;
