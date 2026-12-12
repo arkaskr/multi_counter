@@ -1,6 +1,7 @@
 package com.dailycounter.app.daily_counter
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
@@ -14,7 +15,7 @@ import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.action.actionSendBroadcast
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -49,7 +50,7 @@ class CounterWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val data = withContext(Dispatchers.IO) {
             try {
-                CounterDatabaseHelper(context.applicationContext).getWidgetDisplayData()
+                CounterDatabaseHelper.getInstance(context.applicationContext).getWidgetDisplayData()
             } catch (t: Throwable) {
                 WidgetDisplayData(
                     date = "",
@@ -75,13 +76,13 @@ class CounterWidget : GlanceAppWidget() {
                     .padding(14.dp)
                     .clickable(actionStartActivity<MainActivity>())
             ) {
-                WidgetModernContent(data, theme)
+                WidgetModernContent(context, data, theme)
             }
         }
     }
 
     @Composable
-    private fun WidgetModernContent(data: WidgetDisplayData, theme: WidgetColorTheme) {
+    private fun WidgetModernContent(context: Context, data: WidgetDisplayData, theme: WidgetColorTheme) {
         val amountStr = if (data.totalAmount % 1.0 == 0.0) {
             "${data.currencySymbol}${data.totalAmount.toInt()}"
         } else {
@@ -107,7 +108,13 @@ class CounterWidget : GlanceAppWidget() {
                         .fillMaxHeight()
                         .background(if (data.isCompleted) theme.accent.copy(alpha = 0.85f) else theme.accent)
                         .cornerRadius(22.dp)
-                        .clickable(actionRunCallback<CounterWidgetAction>()),
+                        .clickable(
+                            actionSendBroadcast(
+                                Intent(context, CounterWidgetReceiver::class.java).apply {
+                                    action = CounterWidgetReceiver.ACTION_INCREMENT
+                                }
+                            )
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
@@ -134,7 +141,13 @@ class CounterWidget : GlanceAppWidget() {
                             .defaultWeight()
                             .background(theme.cardBackground)
                             .cornerRadius(16.dp)
-                            .clickable(actionRunCallback<CounterWidgetRefreshAction>()),
+                            .clickable(
+                                actionSendBroadcast(
+                                    Intent(context, CounterWidgetReceiver::class.java).apply {
+                                        action = CounterWidgetReceiver.ACTION_REFRESH
+                                    }
+                                )
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(

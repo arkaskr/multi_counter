@@ -38,6 +38,15 @@ class CounterDatabaseHelper(context: Context) : SQLiteOpenHelper(
     DATABASE_VERSION
 ) {
     companion object {
+        @Volatile
+        private var instance: CounterDatabaseHelper? = null
+
+        fun getInstance(context: Context): CounterDatabaseHelper {
+            return instance ?: synchronized(this) {
+                instance ?: CounterDatabaseHelper(context.applicationContext).also { instance = it }
+            }
+        }
+
         const val DATABASE_NAME = "daily_counter.db"
         // Must stay >= DatabaseConstants.databaseVersion in Flutter (lib/core/constants/database_constants.dart)
         const val DATABASE_VERSION = 2
@@ -275,14 +284,59 @@ class CounterDatabaseHelper(context: Context) : SQLiteOpenHelper(
     }
 
     fun getWidgetDisplayData(): WidgetDisplayData {
+        val db = readableDatabase
         val today = getTodayString()
-        val record = getTodayRecord()
-        val limit = getDailyLimit()
-        val symbol = getCurrencySymbol()
-        val theme = getSelectedTheme()
-        val totalAmount = getCycleTotalAmount()
-        val totalMeals = getCycleMeals()
-        val isCompleted = record.count >= limit
+
+        // 1. Load all app_settings in a single query
+        val settings = HashMap<String, String>(8)
+        db.query(
+            TABLE_APP_SETTINGS,
+            arrayOf(COL_KEY, COL_VALUE),
+            null,
+            null,
+            null,
+            null,
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val k = cursor.getString(0) ?: continue
+                val v = cursor.getString(1) ?: ""
+                settings[k] = v
+            }
+        }
+
+        val unitAmount = settings[KEY_UNIT_AMOUNT]?.toDoubleOrNull() ?: 55.0
+        val limit = settings[KEY_DAILY_LIMIT]?.toIntOrNull() ?: 2
+        val symbol = settings[KEY_CURRENCY_SYMBOL] ?: "₹"
+        val theme = settings[KEY_SELECTED_THEME] ?: "midnight_dark"
+        val checkpoint = (settings[KEY_CHECKPOINT_DATE] ?: "").trim()
+        val mode = (settings[KEY_CHECKPOINT_MODE] ?: "inclusive").trim().lowercase()
+
+        // 2. Load today's record
+        val record = getRecord(today)
+
+        // 3. Load cycle total amount and total meals in a single query
+        val op = if (mode == "exclusive") ">" else ">="
+        val aggCursor = if (checkpoint.isNotEmpty()) {
+            db.rawQuery(
+                "SELECT COALESCE(SUM(COALESCE($COL_AMOUNT_OVERRIDE, $COL_COUNT * ?)), 0), COALESCE(SUM($COL_COUNT), 0) FROM $TABLE_DAILY_RECORDS WHERE $COL_DATE $op ?",
+                arrayOf(unitAmount.toString(), checkpoint)
+            )
+        } else {
+            db.rawQuery(
+                "SELECT COALESCE(SUM(COALESCE($COL_AMOUNT_OVERRIDE, $COL_COUNT * ?)), 0), COALESCE(SUM($COL_COUNT), 0) FROM $TABLE_DAILY_RECORDS",
+                arrayOf(unitAmount.toString())
+            )
+        }
+
+        var totalAmount = 0.0
+        var totalMeals = 0
+        aggCursor.use {
+            if (it.moveToFirst()) {
+                totalAmount = it.getDouble(0)
+                totalMeals = it.getInt(1)
+            }
+        }
 
         return WidgetDisplayData(
             date = today,
@@ -293,7 +347,7 @@ class CounterDatabaseHelper(context: Context) : SQLiteOpenHelper(
             totalMeals = totalMeals,
             currencySymbol = symbol,
             selectedTheme = theme,
-            isCompleted = isCompleted
+            isCompleted = record.count >= limit
         )
     }
 
