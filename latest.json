@@ -1,8 +1,8 @@
 {
-  "versionName": "1.4.2",
-  "versionCode": 8,
+  "versionName": "1.4.3",
+  "versionCode": 9,
   "forceUpdate": true,
-  "releaseNotes": "• Faster, more responsive Android home-screen widget\n• Fixed missed increments on rapid double-taps",
-  "apkUrl": "https://github.com/arkaskr/multi_counter/releases/download/v1.4.2/app-release.apk",
-  "sha256": "0aa357e4d39998498a031370841b70dff090785439158d8ff604c161b3d3b9bb"
+  "releaseNotes": "• Edit existing group expenses and update split members anytime (including newly joined members)\n• Search by name or email with live account suggestions when inviting members\n• Accept or decline pending group invitations directly from the main Hub screen",
+  "apkUrl": "https://github.com/arkaskr/multi_counter/releases/download/v1.4.3/app-release.apk",
+  "sha256": "9506b12c083451445495affdae85031dff3edbed542d9652d01145f9d87e088b"
 }

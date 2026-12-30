@@ -251,6 +251,41 @@ router.get('/', async (req, res) => {
 });
 
 /**
+ * 2b. GET /api/groups/users/search?q=... - Search registered users by name or email
+ */
+router.get('/users/search', async (req, res) => {
+  try {
+    const q = (req.query.q || '').toString().trim();
+    if (q.length < 2) {
+      return res.json({ success: true, users: [] });
+    }
+
+    const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(escaped, 'i');
+
+    const users = await User.find({
+      _id: { $ne: req.user._id },
+      $or: [{ email: regex }, { name: regex }],
+    })
+      .select('name email')
+      .limit(8)
+      .lean();
+
+    res.json({
+      success: true,
+      users: users.map((u) => ({
+        id: u._id.toString(),
+        name: u.name,
+        email: u.email,
+      })),
+    });
+  } catch (err) {
+    console.error('[Groups] Search users error:', err);
+    res.status(500).json({ success: false, message: 'Failed to search users: ' + err.message });
+  }
+});
+
+/**
  * 3. GET /api/groups/:id - Get details of a single group
  */
 router.get('/:id', async (req, res) => {
@@ -416,6 +451,35 @@ router.get('/:id/expenses', async (req, res) => {
   }
 });
 
+function buildExpenseSplits(numAmount, acceptedMembers, customSplits) {
+  if (Array.isArray(customSplits) && customSplits.length > 0) {
+    return customSplits.map((s) => ({
+      user: s.user || null,
+      email: s.email.toLowerCase().trim(),
+      name: s.name || s.email,
+      shareAmount: Math.round(parseFloat(s.shareAmount) * 100) / 100,
+    }));
+  }
+
+  const splitCount = acceptedMembers.length;
+  const baseShare = Math.floor((numAmount / splitCount) * 100) / 100;
+  let remainder = Math.round((numAmount - baseShare * splitCount) * 100) / 100;
+
+  return acceptedMembers.map((m) => {
+    let share = baseShare;
+    if (remainder > 0.005) {
+      share = Math.round((share + 0.01) * 100) / 100;
+      remainder = Math.round((remainder - 0.01) * 100) / 100;
+    }
+    return {
+      user: m.user,
+      email: m.email.toLowerCase(),
+      name: m.name,
+      shareAmount: share,
+    };
+  });
+}
+
 /**
  * 7. POST /api/groups/:id/expenses - Add an expense
  * User enters what they paid, with amount, tag/title, note, and optional custom splits.
@@ -447,36 +511,7 @@ router.post('/:id/expenses', async (req, res) => {
       return res.status(400).json({ success: false, message: 'No active members in group to split with.' });
     }
 
-    let finalSplits = [];
-
-    if (Array.isArray(customSplits) && customSplits.length > 0) {
-      // Custom splits provided by user
-      finalSplits = customSplits.map((s) => ({
-        user: s.user || null,
-        email: s.email.toLowerCase().trim(),
-        name: s.name || s.email,
-        shareAmount: Math.round(parseFloat(s.shareAmount) * 100) / 100,
-      }));
-    } else {
-      // Default: Equal split among ALL accepted members
-      const splitCount = acceptedMembers.length;
-      const baseShare = Math.floor((numAmount / splitCount) * 100) / 100;
-      let remainder = Math.round((numAmount - baseShare * splitCount) * 100) / 100;
-
-      finalSplits = acceptedMembers.map((m) => {
-        let share = baseShare;
-        if (remainder > 0.005) {
-          share = Math.round((share + 0.01) * 100) / 100;
-          remainder = Math.round((remainder - 0.01) * 100) / 100;
-        }
-        return {
-          user: m.user,
-          email: m.email.toLowerCase(),
-          name: m.name,
-          shareAmount: share,
-        };
-      });
-    }
+    const finalSplits = buildExpenseSplits(numAmount, acceptedMembers, customSplits);
 
     const expense = new Expense({
       group: group._id,
@@ -505,6 +540,76 @@ router.post('/:id/expenses', async (req, res) => {
   } catch (err) {
     console.error('[Groups] Add expense error:', err);
     res.status(500).json({ success: false, message: 'Failed to add expense: ' + err.message });
+  }
+});
+
+/**
+ * 7b. PUT /api/groups/:id/expenses/:expenseId - Update an existing expense and its splits
+ */
+router.put('/:id/expenses/:expenseId', async (req, res) => {
+  try {
+    const group = await Group.findById(req.params.id);
+    if (!group) {
+      return res.status(404).json({ success: false, message: 'Group not found.' });
+    }
+
+    const userEmail = req.user.email.toLowerCase();
+    const currentMember = group.members.find((m) => m.email.toLowerCase() === userEmail && m.status === 'accepted');
+    if (!currentMember) {
+      return res.status(403).json({ success: false, message: 'Only accepted members can edit expenses.' });
+    }
+
+    const expense = await Expense.findById(req.params.expenseId);
+    if (!expense || expense.group.toString() !== group._id.toString()) {
+      return res.status(404).json({ success: false, message: 'Expense not found in this group.' });
+    }
+
+    const isPayer = expense.paidByEmail.toLowerCase() === userEmail;
+    const isGroupAdmin =
+      group.createdByEmail.toLowerCase() === userEmail ||
+      currentMember.role === 'admin';
+
+    if (!isPayer && !isGroupAdmin) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only the expense creator or group admin can edit this expense.',
+      });
+    }
+
+    const { title, amount, category, date, note, customSplits } = req.body;
+    const numAmount = parseFloat(amount);
+    if (!title || !title.trim()) {
+      return res.status(400).json({ success: false, message: 'Expense title is required.' });
+    }
+    if (isNaN(numAmount) || numAmount <= 0) {
+      return res.status(400).json({ success: false, message: 'A valid positive amount is required.' });
+    }
+
+    const acceptedMembers = group.members.filter((m) => m.status === 'accepted');
+    if (acceptedMembers.length === 0) {
+      return res.status(400).json({ success: false, message: 'No active members in group to split with.' });
+    }
+
+    expense.title = title.trim();
+    expense.amount = Math.round(numAmount * 100) / 100;
+    if (category) expense.category = category;
+    if (date) expense.date = new Date(date);
+    if (note !== undefined) expense.note = (note || '').trim();
+    expense.splits = buildExpenseSplits(numAmount, acceptedMembers, customSplits);
+
+    await expense.save();
+
+    group.updatedAt = new Date();
+    await group.save();
+
+    res.json({
+      success: true,
+      message: 'Expense updated successfully.',
+      expense,
+    });
+  } catch (err) {
+    console.error('[Groups] Update expense error:', err);
+    res.status(500).json({ success: false, message: 'Failed to update expense: ' + err.message });
   }
 });
 
