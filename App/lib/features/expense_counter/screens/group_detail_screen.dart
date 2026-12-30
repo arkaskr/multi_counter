@@ -487,7 +487,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> with Sing
                     controller: _tabController,
                     children: [
                       // TAB 1: EXPENSES LIST
-                      _buildExpensesTab(expenses, myEmail, theme),
+                      _buildExpensesTab(group, expenses, myEmail, theme),
 
                       // TAB 2: SETTLEMENTS ("WHO OWES WHOM")
                       _buildSettlementsTab(analytics.settlements, myEmail, theme),
@@ -524,7 +524,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> with Sing
     );
   }
 
-  Widget _buildExpensesTab(List<ExpenseModel> expenses, String myEmail, dynamic theme) {
+  Widget _buildExpensesTab(GroupModel group, List<ExpenseModel> expenses, String myEmail, dynamic theme) {
     if (expenses.isEmpty) {
       return Center(
         child: Padding(
@@ -559,7 +559,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> with Sing
         final expenseKey = exp.id.isNotEmpty
             ? exp.id
             : '${exp.title}_${exp.date.toIso8601String()}_$index';
-        return _buildExpenseCard(exp, expenseKey, myEmail, theme);
+        return _buildExpenseCard(group, exp, expenseKey, myEmail, theme);
       },
     );
   }
@@ -574,8 +574,19 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> with Sing
     });
   }
 
-  Widget _buildExpenseCard(ExpenseModel exp, String expenseKey, String myEmail, dynamic theme) {
+  Future<void> _handleEditExpense(GroupModel group, ExpenseModel expense) async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => AddExpenseScreen(group: group, existingExpense: expense),
+      ),
+    );
+  }
+
+  Widget _buildExpenseCard(GroupModel group, ExpenseModel exp, String expenseKey, String myEmail, dynamic theme) {
     final isPayer = exp.paidByEmail.toLowerCase() == myEmail;
+    final isGroupAdmin = group.createdByEmail.toLowerCase() == myEmail ||
+        group.members.any((m) => m.email.toLowerCase() == myEmail && m.isAccepted && m.isAdmin);
+    final canEdit = isPayer || isGroupAdmin;
     final isExpanded = _expandedExpenseIds.contains(expenseKey);
     final dateStr = AppDateUtils.formatShortDate(
       '${exp.date.year}-${exp.date.month.toString().padLeft(2, '0')}-${exp.date.day.toString().padLeft(2, '0')}',
@@ -671,6 +682,16 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> with Sing
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            if (canEdit) ...[
+                              GestureDetector(
+                                onTap: () => _handleEditExpense(group, exp),
+                                child: Text(
+                                  'Edit',
+                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: theme.accent),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
                             if (isPayer) ...[
                               GestureDetector(
                                 onTap: () => _handleDeleteExpense(exp),

@@ -115,6 +115,30 @@ class ExpenseService {
     };
   }
 
+  /// Search registered users by name or email
+  Future<List<({String id, String name, String email})>> searchUsers(String query) async {
+    final q = query.trim();
+    if (q.length < 2) return [];
+
+    final url = _buildUrl('/groups/users/search').replace(queryParameters: {'q': q});
+    final response = await _client.get(url, headers: _headers());
+
+    if (response.statusCode != 200) {
+      throw Exception('Failed to search users');
+    }
+
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final rawUsers = data['users'] as List<dynamic>? ?? [];
+    return rawUsers.map((u) {
+      final map = u as Map<String, dynamic>;
+      return (
+        id: (map['id'] ?? '').toString(),
+        name: (map['name'] ?? '').toString(),
+        email: (map['email'] ?? '').toString().toLowerCase().trim(),
+      );
+    }).toList();
+  }
+
   /// Invite a person by registered email
   Future<String> inviteMember(String groupId, String email) async {
     final url = _buildUrl('/groups/$groupId/invite');
@@ -190,6 +214,39 @@ class ExpenseService {
     final data = jsonDecode(response.body) as Map<String, dynamic>;
     if (response.statusCode != 201 && response.statusCode != 200) {
       throw Exception(data['message'] ?? 'Failed to add expense');
+    }
+
+    return ExpenseModel.fromJson(data['expense'] as Map<String, dynamic>);
+  }
+
+  /// Update an existing expense and its splits
+  Future<ExpenseModel> updateExpense({
+    required String groupId,
+    required String expenseId,
+    required String title,
+    required double amount,
+    required String category,
+    required DateTime date,
+    String note = '',
+    List<Map<String, dynamic>>? customSplits,
+  }) async {
+    final url = _buildUrl('/groups/$groupId/expenses/$expenseId');
+    final response = await _client.put(
+      url,
+      headers: _headers(),
+      body: jsonEncode({
+        'title': title.trim(),
+        'amount': amount,
+        'category': category,
+        'date': date.toIso8601String(),
+        'note': note.trim(),
+        if (customSplits != null) 'customSplits': customSplits,
+      }),
+    );
+
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode != 200) {
+      throw Exception(data['message'] ?? 'Failed to update expense');
     }
 
     return ExpenseModel.fromJson(data['expense'] as Map<String, dynamic>);

@@ -6,13 +6,21 @@ import 'package:daily_counter/features/auth/providers/auth_providers.dart';
 import 'package:daily_counter/shared/components/neumorphic_button.dart';
 import 'package:daily_counter/shared/components/neumorphic_container.dart';
 import 'package:daily_counter/shared/components/neumorphic_input.dart';
+import '../models/expense_model.dart';
 import '../models/group_model.dart';
 import '../providers/expense_providers.dart';
 
 class AddExpenseScreen extends ConsumerStatefulWidget {
   final GroupModel group;
+  final ExpenseModel? existingExpense;
 
-  const AddExpenseScreen({super.key, required this.group});
+  const AddExpenseScreen({
+    super.key,
+    required this.group,
+    this.existingExpense,
+  });
+
+  bool get isEditing => existingExpense != null;
 
   @override
   ConsumerState<AddExpenseScreen> createState() => _AddExpenseScreenState();
@@ -45,7 +53,22 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
   @override
   void initState() {
     super.initState();
-    _includedMemberEmails = widget.group.acceptedMembers.map((m) => m.email).toSet();
+    final existing = widget.existingExpense;
+    if (existing != null) {
+      _titleController.text = existing.title;
+      _amountController.text = (existing.amount % 1 == 0)
+          ? existing.amount.toInt().toString()
+          : existing.amount.toStringAsFixed(2);
+      _noteController.text = existing.note;
+      _selectedCategory = existing.category;
+      _selectedDate = existing.date;
+      final existingSplitEmails = existing.splits.map((s) => s.email.toLowerCase()).toSet();
+      final acceptedEmails = widget.group.acceptedMembers.map((m) => m.email.toLowerCase()).toSet();
+      final matched = existingSplitEmails.intersection(acceptedEmails);
+      _includedMemberEmails = matched.isNotEmpty ? matched : acceptedEmails;
+    } else {
+      _includedMemberEmails = widget.group.acceptedMembers.map((m) => m.email.toLowerCase()).toSet();
+    }
   }
 
   @override
@@ -114,7 +137,9 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
       // Build custom splits if not splitting with all accepted members
       List<Map<String, dynamic>>? customSplits;
       final allAccepted = widget.group.acceptedMembers;
-      final selectedMembers = allAccepted.where((m) => _includedMemberEmails.contains(m.email)).toList();
+      final selectedMembers = allAccepted
+          .where((m) => _includedMemberEmails.contains(m.email.toLowerCase()))
+          .toList();
 
       if (selectedMembers.length != allAccepted.length) {
         final splitCount = selectedMembers.length;
@@ -129,15 +154,28 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
         }).toList();
       }
 
-      await service.addExpense(
-        groupId: widget.group.id,
-        title: title,
-        amount: amount,
-        category: _selectedCategory,
-        date: _selectedDate,
-        note: _noteController.text.trim(),
-        customSplits: customSplits,
-      );
+      if (widget.isEditing) {
+        await service.updateExpense(
+          groupId: widget.group.id,
+          expenseId: widget.existingExpense!.id,
+          title: title,
+          amount: amount,
+          category: _selectedCategory,
+          date: _selectedDate,
+          note: _noteController.text.trim(),
+          customSplits: customSplits,
+        );
+      } else {
+        await service.addExpense(
+          groupId: widget.group.id,
+          title: title,
+          amount: amount,
+          category: _selectedCategory,
+          date: _selectedDate,
+          note: _noteController.text.trim(),
+          customSplits: customSplits,
+        );
+      }
 
       ref.invalidate(groupDetailProvider(widget.group.id));
       ref.invalidate(groupsProvider);
@@ -211,7 +249,7 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'NEW TRANSACTION',
+                    widget.isEditing ? 'EDIT TRANSACTION' : 'NEW TRANSACTION',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
@@ -221,7 +259,7 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Add Expense',
+                    widget.isEditing ? 'Edit Expense' : 'Add Expense',
                     style: TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.w800,
@@ -251,7 +289,7 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Paid by $currentUserName',
+                            'Paid by ${widget.isEditing ? widget.existingExpense!.paidByName : currentUserName}',
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
@@ -437,9 +475,12 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
               NeumorphicContainer(
                 borderRadius: 20,
                 padding: const EdgeInsets.all(12),
-                child: Column(
-                  children: widget.group.acceptedMembers.map((member) {
-                    final isChecked = _includedMemberEmails.contains(member.email);
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: Column(
+                    children: widget.group.acceptedMembers.map((member) {
+                    final memberEmail = member.email.toLowerCase();
+                    final isChecked = _includedMemberEmails.contains(memberEmail);
 
                     return CheckboxListTile(
                       contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
@@ -461,16 +502,17 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
                       onChanged: (val) {
                         setState(() {
                           if (val == true) {
-                            _includedMemberEmails.add(member.email);
+                            _includedMemberEmails.add(memberEmail);
                           } else {
                             if (_includedMemberEmails.length > 1) {
-                              _includedMemberEmails.remove(member.email);
+                              _includedMemberEmails.remove(memberEmail);
                             }
                           }
                         });
                       },
                     );
                   }).toList(),
+                  ),
                 ),
               ),
               const SizedBox(height: 20),
@@ -514,9 +556,9 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
                             height: 22,
                             child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
                           )
-                        : const Text(
-                            'Save Expense',
-                            style: TextStyle(
+                        : Text(
+                            widget.isEditing ? 'Update Expense' : 'Save Expense',
+                            style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w800,
                               color: Colors.white,

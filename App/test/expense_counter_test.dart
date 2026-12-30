@@ -8,6 +8,8 @@ import 'package:daily_counter/features/expense_counter/models/group_model.dart';
 import 'package:daily_counter/features/expense_counter/providers/expense_providers.dart';
 import 'package:daily_counter/features/expense_counter/screens/group_detail_screen.dart';
 import 'package:daily_counter/features/expense_counter/screens/group_list_screen.dart';
+import 'package:daily_counter/features/expense_counter/screens/invite_member_dialog.dart';
+import 'package:daily_counter/features/expense_counter/services/expense_service.dart';
 import 'package:daily_counter/shared/models/user_model.dart';
 
 class FakeAuthService extends AuthService {
@@ -513,7 +515,133 @@ void main() {
 
       expect(find.text('Split between 2 people'), findsNothing);
     });
+
+    testWidgets('GroupDetailScreen Edit opens AddExpenseScreen prefilled with newly joined members available', (tester) async {
+      final fakeAuth = FakeAuthService(); // alice@example.com
+
+      final testGroup = GroupModel(
+        id: 'g4',
+        name: 'Trip',
+        description: 'With new members',
+        createdBy: 'u_alice',
+        createdByName: 'Alice',
+        createdByEmail: 'alice@example.com',
+        totalSpend: 200.0,
+        myNetBalance: 100.0,
+        expenseCount: 1,
+        acceptedMemberCount: 3,
+        members: [
+          GroupMemberModel(email: 'alice@example.com', name: 'Alice', status: 'accepted', role: 'admin'),
+          GroupMemberModel(email: 'bob@example.com', name: 'Bob', status: 'accepted', role: 'member'),
+          GroupMemberModel(email: 'charlie@example.com', name: 'Charlie', status: 'accepted', role: 'member'),
+        ],
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
+
+      final analytics = ExpenseAnalyticsReport(
+        totalSpend: 200.0,
+        expenseCount: 1,
+        myTotalPaid: 200.0,
+        myTotalShare: 100.0,
+        myNetBalance: 100.0,
+        categoryBreakdown: [
+          CategoryBreakdown(category: 'Food', totalAmount: 200.0, percentage: 100.0),
+        ],
+        memberBreakdown: const [],
+        settlements: const [],
+      );
+
+      final expense = ExpenseModel(
+        id: 'exp_1',
+        groupId: 'g4',
+        title: 'Lunch',
+        amount: 200.0,
+        category: 'Food',
+        paidByUserId: 'u_alice',
+        paidByName: 'Alice',
+        paidByEmail: 'alice@example.com',
+        splits: [
+          ExpenseSplitModel(email: 'alice@example.com', name: 'Alice', shareAmount: 100.0),
+          ExpenseSplitModel(email: 'bob@example.com', name: 'Bob', shareAmount: 100.0),
+        ],
+        note: '',
+        date: DateTime(2026, 12, 5),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authServiceProvider.overrideWithValue(fakeAuth),
+            groupDetailProvider('g4').overrideWith((ref) async => (
+                  group: testGroup,
+                  membershipStatus: 'accepted',
+                  role: 'admin',
+                  analytics: analytics,
+                  expenses: [expense],
+                )),
+          ],
+          child: const MaterialApp(
+            home: GroupDetailScreen(groupId: 'g4'),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Edit Expense'), findsOneWidget);
+      expect(find.text('Lunch'), findsOneWidget);
+      expect(find.text('SPLIT BETWEEN (2/3)'), findsOneWidget);
+      expect(find.text('Charlie'), findsOneWidget);
+      expect(find.text('Update Expense'), findsOneWidget);
+    });
+
+    testWidgets('InviteMemberDialog shows name and email suggestions and fills email on tap', (tester) async {
+      final fakeAuth = FakeAuthService();
+      final fakeService = _FakeSearchExpenseService(fakeAuth);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authServiceProvider.overrideWithValue(fakeAuth),
+            expenseServiceProvider.overrideWithValue(fakeService),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: InviteMemberDialog(groupId: 'g1'),
+            ),
+          ),
+        ),
+      );
+
+      await tester.enterText(find.byType(TextField), 'Subh');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Subhajit Das'), findsOneWidget);
+      expect(find.text('subhajit@example.com'), findsOneWidget);
+
+      await tester.tap(find.text('Subhajit Das'));
+      await tester.pumpAndSettle();
+
+      final field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.controller?.text, 'subhajit@example.com');
+    });
   });
+}
+
+class _FakeSearchExpenseService extends ExpenseService {
+  _FakeSearchExpenseService(AuthService authService) : super(authService: authService);
+
+  @override
+  Future<List<({String id, String name, String email})>> searchUsers(String query) async {
+    return [
+      (id: 'u_subh', name: 'Subhajit Das', email: 'subhajit@example.com'),
+    ];
+  }
 }
 
 class _MockGroupsNotifier extends GroupsNotifier {

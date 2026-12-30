@@ -6,12 +6,14 @@ import 'package:daily_counter/core/theme/theme_provider.dart';
 import 'package:daily_counter/core/utils/date_utils.dart';
 import 'package:daily_counter/features/auth/providers/auth_providers.dart';
 import 'package:daily_counter/features/calorie_counter/screens/calorie_counter_screen.dart';
+import 'package:daily_counter/features/expense_counter/providers/expense_providers.dart';
 import 'package:daily_counter/features/expense_counter/screens/expense_counter_screen.dart';
 import 'package:daily_counter/features/hub/screens/global_settings_screen.dart';
 import 'package:daily_counter/features/hub/widgets/hub_card.dart';
 import 'package:daily_counter/features/meal_counter/meal_counter_shell.dart';
 import 'package:daily_counter/features/meal_counter/providers/home_providers.dart';
 import 'package:daily_counter/features/surprise/screens/surprise_screen.dart';
+import 'package:daily_counter/shared/components/neumorphic_button.dart';
 import 'package:daily_counter/shared/components/neumorphic_container.dart';
 
 class HubScreen extends ConsumerStatefulWidget {
@@ -103,6 +105,7 @@ class _HubScreenState extends ConsumerState<HubScreen> with WidgetsBindingObserv
       ref.invalidate(homeWeeklySummaryProvider);
       ref.invalidate(cycleMealsCountProvider);
       ref.invalidate(cycleTotalAmountProvider);
+      ref.invalidate(groupsProvider);
       _checkAndSync(showOfflineToast: true);
     }
   }
@@ -234,6 +237,7 @@ class _HubScreenState extends ConsumerState<HubScreen> with WidgetsBindingObserv
                       const SizedBox(width: 10),
                       GestureDetector(
                         onTap: () async {
+                          ref.invalidate(groupsProvider);
                           await _checkAndSync(showOfflineToast: true);
                           if (mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
@@ -395,11 +399,143 @@ class _HubScreenState extends ConsumerState<HubScreen> with WidgetsBindingObserv
                 ],
               ),
 
-              const SizedBox(height: 30),
+              const SizedBox(height: 24),
+
+              if (authState.isLoggedIn) _buildPendingInvitationsSection(theme),
+
+              const SizedBox(height: 16),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildPendingInvitationsSection(dynamic theme) {
+    final groupsAsync = ref.watch(groupsProvider);
+    final pendingInvitations = groupsAsync.asData?.value.pendingInvitations ?? const [];
+
+    if (pendingInvitations.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'GROUP INVITATIONS (${pendingInvitations.length})',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1.1,
+            color: Colors.amber[600],
+          ),
+        ),
+        const SizedBox(height: 10),
+        ...pendingInvitations.map((invGroup) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: NeumorphicContainer(
+              borderRadius: 18,
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(Icons.group_add_rounded, color: Colors.amber, size: 22),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              invGroup.name,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: theme.text,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Invited by ${invGroup.createdByName}',
+                              style: TextStyle(fontSize: 12, color: theme.secondaryText),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (invGroup.description.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      invGroup.description,
+                      style: TextStyle(fontSize: 12, color: theme.secondaryText),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () async {
+                          try {
+                            await ref.read(groupsProvider.notifier).respondInvitation(invGroup.id, 'decline');
+                          } catch (e) {
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('Failed to decline: $e'), backgroundColor: Colors.redAccent),
+                              );
+                            }
+                          }
+                        },
+                        child: Text('Decline', style: TextStyle(color: theme.secondaryText)),
+                      ),
+                      const SizedBox(width: 8),
+                      NeumorphicButton(
+                        isProminent: true,
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                        onTap: () async {
+                          try {
+                            await ref.read(groupsProvider.notifier).respondInvitation(invGroup.id, 'accept');
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('Joined ${invGroup.name}!'),
+                                  backgroundColor: Colors.green[700],
+                                ),
+                              );
+                            }
+                          } catch (e) {
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('Failed to accept: $e'), backgroundColor: Colors.redAccent),
+                              );
+                            }
+                          }
+                        },
+                        child: const Text(
+                          'Accept Invite',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
     );
   }
 }
