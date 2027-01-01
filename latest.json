@@ -1,8 +1,8 @@
 {
-  "versionName": "1.4.3",
-  "versionCode": 9,
+  "versionName": "1.4.4",
+  "versionCode": 10,
   "forceUpdate": true,
-  "releaseNotes": "• Edit existing group expenses and update split members anytime (including newly joined members)\n• Search by name or email with live account suggestions when inviting members\n• Accept or decline pending group invitations directly from the main Hub screen",
-  "apkUrl": "https://github.com/arkaskr/multi_counter/releases/download/v1.4.3/app-release.apk",
-  "sha256": "9506b12c083451445495affdae85031dff3edbed542d9652d01145f9d87e088b"
+  "releaseNotes": "• Mark shares/debts as settled directly from Settlements and Analytics\n• New offline Dummy Splitter (no accounts or invites required)\n• Fixed Dummy Splitter layout and dialog cancel handling",
+  "apkUrl": "https://github.com/arkaskr/multi_counter/releases/download/v1.4.4/app-release.apk",
+  "sha256": "cebe53d93a6333223f019215d3d6cb8e5bbc1f33f03bcec113ab0e1b36082043"
 }
