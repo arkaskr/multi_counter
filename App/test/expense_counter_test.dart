@@ -3,6 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:daily_counter/core/services/auth_service.dart';
 import 'package:daily_counter/features/auth/providers/auth_providers.dart';
+import 'package:daily_counter/features/dummy_splitter/models/dummy_splitter_models.dart';
+import 'package:daily_counter/features/dummy_splitter/providers/dummy_splitter_providers.dart';
+import 'package:daily_counter/features/dummy_splitter/screens/dummy_splitter_screen.dart';
+import 'package:daily_counter/features/dummy_splitter/services/dummy_splitter_service.dart';
 import 'package:daily_counter/features/expense_counter/models/expense_model.dart';
 import 'package:daily_counter/features/expense_counter/models/group_model.dart';
 import 'package:daily_counter/features/expense_counter/providers/expense_providers.dart';
@@ -630,7 +634,156 @@ void main() {
       final field = tester.widget<TextField>(find.byType(TextField));
       expect(field.controller?.text, 'subhajit@example.com');
     });
+
+    testWidgets('GroupDetailScreen hides "Settlement between members" and shows Mark Settled in Settlements and Analytics', (tester) async {
+      final fakeAuth = FakeAuthService(); // alice@example.com
+
+      final testGroup = GroupModel(
+        id: 'g5',
+        name: 'Flat',
+        description: 'Bills',
+        createdBy: 'u_bob',
+        createdByName: 'Bob',
+        createdByEmail: 'bob@example.com',
+        totalSpend: 500.0,
+        myNetBalance: 0.0,
+        expenseCount: 1,
+        acceptedMemberCount: 3,
+        members: [
+          GroupMemberModel(email: 'alice@example.com', name: 'Alice', status: 'accepted', role: 'member'),
+          GroupMemberModel(email: 'bob@example.com', name: 'Bob', status: 'accepted', role: 'admin'),
+          GroupMemberModel(email: 'charlie@example.com', name: 'Charlie', status: 'accepted', role: 'member'),
+        ],
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
+
+      final analytics = ExpenseAnalyticsReport(
+        totalSpend: 500.0,
+        expenseCount: 1,
+        myTotalPaid: 0.0,
+        myTotalShare: 0.0,
+        myNetBalance: 0.0,
+        categoryBreakdown: [
+          CategoryBreakdown(category: 'Bills', totalAmount: 500.0, percentage: 100.0),
+        ],
+        memberBreakdown: [
+          MemberBreakdown(name: 'Bob', email: 'bob@example.com', totalPaid: 500.0, totalShare: 250.0, netBalance: 250.0, percentageOfTotalPaid: 100.0),
+          MemberBreakdown(name: 'Charlie', email: 'charlie@example.com', totalPaid: 0.0, totalShare: 250.0, netBalance: -250.0, percentageOfTotalPaid: 0.0),
+        ],
+        settlements: [
+          SettlementDebt(
+            fromEmail: 'charlie@example.com',
+            fromName: 'Charlie',
+            toEmail: 'bob@example.com',
+            toName: 'Bob',
+            amount: 250.0,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authServiceProvider.overrideWithValue(fakeAuth),
+            groupDetailProvider('g5').overrideWith((ref) async => (
+                  group: testGroup,
+                  membershipStatus: 'accepted',
+                  role: 'member',
+                  analytics: analytics,
+                  expenses: <ExpenseModel>[],
+                )),
+          ],
+          child: const MaterialApp(
+            home: GroupDetailScreen(groupId: 'g5'),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      // Settlements tab
+      await tester.tap(find.widgetWithText(Tab, 'Settlement'));
+      await tester.pumpAndSettle();
+      expect(find.text('Settlement between members'), findsNothing);
+      expect(find.text('Mark Settled'), findsOneWidget);
+
+      // Analytics tab
+      await tester.tap(find.widgetWithText(Tab, 'Analytics'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mark Settled'), findsNWidgets(2));
+    });
+
+    test('DummySplitterService.calculateAnalytics computes splits, settlements, and settled delta offline', () {
+      final now = DateTime.now();
+      final members = [
+        DummyMember(id: 'm1', groupId: 'dg1', name: 'Arka', createdAt: now),
+        DummyMember(id: 'm2', groupId: 'dg1', name: 'Rahul', createdAt: now),
+      ];
+      final expenses = [
+        DummyExpense(
+          id: 'de1',
+          groupId: 'dg1',
+          title: 'Dinner',
+          amount: 400.0,
+          category: 'Food',
+          paidByMemberId: 'm1',
+          paidByName: 'Arka',
+          splits: [
+            DummyExpenseSplit(memberId: 'm1', name: 'Arka', shareAmount: 200.0),
+            DummyExpenseSplit(memberId: 'm2', name: 'Rahul', shareAmount: 200.0),
+          ],
+          note: '',
+          date: now,
+        ),
+      ];
+
+      final before = DummySplitterService.calculateAnalytics(members, expenses, const []);
+      expect(before.totalSpend, 400.0);
+      expect(before.settlements.length, 1);
+      expect(before.settlements.first.fromName, 'Rahul');
+      expect(before.settlements.first.toName, 'Arka');
+      expect(before.settlements.first.amount, 200.0);
+
+      final after = DummySplitterService.calculateAnalytics(members, expenses, [
+        {'from_member_id': 'm2', 'to_member_id': 'm1', 'amount': 200.0},
+      ]);
+      expect(after.settlements, isEmpty);
+      expect(after.memberBreakdown.every((m) => m.netBalance == 0.0), isTrue);
+    });
+
+    testWidgets('DummySplitterScreen renders FAB cleanly and Cancel on New Offline Group dialog does not throw', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            dummyGroupsProvider.overrideWith(() => _MockDummyGroupsNotifier()),
+          ],
+          child: const MaterialApp(
+            home: DummySplitterScreen(),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      expect(find.text('Dummy Splitter'), findsOneWidget);
+      expect(find.text('No Offline Groups Yet'), findsOneWidget);
+      expect(find.text('New Group'), findsOneWidget);
+
+      await tester.tap(find.text('New Group'));
+      await tester.pumpAndSettle();
+      expect(find.text('New Offline Group'), findsOneWidget);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('New Offline Group'), findsNothing);
+    });
   });
+}
+
+class _MockDummyGroupsNotifier extends DummyGroupsNotifier {
+  @override
+  Future<List<DummyGroup>> build() async => const [];
 }
 
 class _FakeSearchExpenseService extends ExpenseService {

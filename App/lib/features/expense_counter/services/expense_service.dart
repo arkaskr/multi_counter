@@ -263,6 +263,26 @@ class ExpenseService {
     }
   }
 
+  /// Mark one or more settlement debts as settled
+  Future<String> markSettled({
+    required String groupId,
+    required List<Map<String, dynamic>> settlements,
+  }) async {
+    final url = _buildUrl('/groups/$groupId/settle');
+    final response = await _client.post(
+      url,
+      headers: _headers(),
+      body: jsonEncode({'settlements': settlements}),
+    );
+
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode != 200) {
+      throw Exception(data['message'] ?? 'Failed to mark as settled');
+    }
+
+    return (data['message'] ?? 'Marked as settled.').toString();
+  }
+
   /// Get detailed group analytics
   Future<ExpenseAnalyticsReport> getAnalytics(String groupId) async {
     final url = _buildUrl('/groups/$groupId/analytics');

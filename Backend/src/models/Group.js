@@ -36,6 +36,49 @@ const GroupMemberSchema = new mongoose.Schema(
   { _id: true }
 );
 
+const GroupSettlementSchema = new mongoose.Schema(
+  {
+    fromEmail: {
+      type: String,
+      required: true,
+      lowercase: true,
+      trim: true,
+    },
+    fromName: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    toEmail: {
+      type: String,
+      required: true,
+      lowercase: true,
+      trim: true,
+    },
+    toName: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    amount: {
+      type: Number,
+      required: true,
+      min: 0.01,
+    },
+    settledByEmail: {
+      type: String,
+      required: true,
+      lowercase: true,
+      trim: true,
+    },
+    settledAt: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  { _id: true }
+);
+
 const GroupSchema = new mongoose.Schema(
   {
     name: {
@@ -64,6 +107,10 @@ const GroupSchema = new mongoose.Schema(
       trim: true,
     },
     members: [GroupMemberSchema],
+    settlements: {
+      type: [GroupSettlementSchema],
+      default: [],
+    },
   },
   {
     timestamps: true,

@@ -6,13 +6,13 @@ import 'package:daily_counter/core/theme/theme_provider.dart';
 import 'package:daily_counter/core/utils/date_utils.dart';
 import 'package:daily_counter/features/auth/providers/auth_providers.dart';
 import 'package:daily_counter/features/calorie_counter/screens/calorie_counter_screen.dart';
+import 'package:daily_counter/features/dummy_splitter/screens/dummy_splitter_screen.dart';
 import 'package:daily_counter/features/expense_counter/providers/expense_providers.dart';
 import 'package:daily_counter/features/expense_counter/screens/expense_counter_screen.dart';
 import 'package:daily_counter/features/hub/screens/global_settings_screen.dart';
 import 'package:daily_counter/features/hub/widgets/hub_card.dart';
 import 'package:daily_counter/features/meal_counter/meal_counter_shell.dart';
 import 'package:daily_counter/features/meal_counter/providers/home_providers.dart';
-import 'package:daily_counter/features/surprise/screens/surprise_screen.dart';
 import 'package:daily_counter/shared/components/neumorphic_button.dart';
 import 'package:daily_counter/shared/components/neumorphic_container.dart';
 
@@ -383,14 +383,14 @@ class _HubScreenState extends ConsumerState<HubScreen> with WidgetsBindingObserv
                   const SizedBox(width: 16),
                   Expanded(
                     child: HubCard(
-                      icon: Icons.auto_awesome_rounded,
-                      title: 'Surprise',
+                      icon: Icons.group_work_rounded,
+                      title: 'Dummy Splitter',
                       iconColor: const Color(0xFFA855F7),
                       iconBgColor: const Color(0xFFA855F7).withValues(alpha: 0.15),
                       onTap: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(
-                            builder: (_) => const SurpriseScreen(),
+                            builder: (_) => const DummySplitterScreen(),
                           ),
                         );
                       },

@@ -819,6 +819,57 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> with Sing
     );
   }
 
+  Future<void> _handleMarkSettled({
+    required String title,
+    required String description,
+    required List<Map<String, dynamic>> settlements,
+  }) async {
+    final theme = context.appTheme;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: theme.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(title, style: TextStyle(color: theme.text, fontWeight: FontWeight.bold)),
+        content: Text(description, style: TextStyle(color: theme.secondaryText)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('Cancel', style: TextStyle(color: theme.secondaryText)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('Mark Settled', style: TextStyle(color: Colors.green[400], fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true && mounted) {
+      try {
+        final service = ref.read(expenseServiceProvider);
+        final msg = await service.markSettled(
+          groupId: widget.groupId,
+          settlements: settlements,
+        );
+        ref.invalidate(groupDetailProvider(widget.groupId));
+        ref.invalidate(groupsProvider);
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(msg), backgroundColor: Colors.green[700]),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Failed to mark settled: $e'), backgroundColor: Colors.redAccent),
+          );
+        }
+      }
+    }
+  }
+
   Widget _buildSettlementsTab(List<SettlementDebt> settlements, String myEmail, dynamic theme) {
     if (settlements.isEmpty) {
       return Center(
@@ -929,39 +980,76 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> with Sing
                             ],
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          isPayer
-                              ? 'You need to pay ${debt.toName}'
-                              : (isReceiver ? '${debt.fromName} should pay you' : 'Settlement between members'),
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: isPayer ? Colors.redAccent : (isReceiver ? Colors.green[400] : theme.secondaryText),
+                        if (isPayer || isReceiver) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            isPayer ? 'You need to pay ${debt.toName}' : '${debt.fromName} should pay you',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: isPayer ? Colors.redAccent : Colors.green[400],
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),
 
-                  // Amount Pill
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: isPayer
-                          ? Colors.redAccent.withValues(alpha: 0.15)
-                          : (isReceiver ? Colors.green.withValues(alpha: 0.15) : theme.accent.withValues(alpha: 0.15)),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      CurrencyUtils.formatCurrency(debt.amount, '₹'),
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: isPayer
-                            ? Colors.redAccent
-                            : (isReceiver ? Colors.green[400] : theme.accent),
+                  // Amount Pill & Mark Settled
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: isPayer
+                              ? Colors.redAccent.withValues(alpha: 0.15)
+                              : (isReceiver ? Colors.green.withValues(alpha: 0.15) : theme.accent.withValues(alpha: 0.15)),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          CurrencyUtils.formatCurrency(debt.amount, '₹'),
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: isPayer
+                                ? Colors.redAccent
+                                : (isReceiver ? Colors.green[400] : theme.accent),
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 6),
+                      GestureDetector(
+                        onTap: () => _handleMarkSettled(
+                          title: 'Mark as Settled?',
+                          description:
+                              'Mark ${CurrencyUtils.formatCurrency(debt.amount, '₹')} from ${debt.fromName} to ${debt.toName} as settled?',
+                          settlements: [
+                            {
+                              'fromEmail': debt.fromEmail,
+                              'fromName': debt.fromName,
+                              'toEmail': debt.toEmail,
+                              'toName': debt.toName,
+                              'amount': debt.amount,
+                            }
+                          ],
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.green.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            'Mark Settled',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.green[400],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1054,37 +1142,85 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> with Sing
           padding: const EdgeInsets.all(18),
           child: Column(
             children: analytics.memberBreakdown.map((member) {
+              final memberEmail = member.email.toLowerCase();
+              final matchingDebts = analytics.settlements
+                  .where((d) =>
+                      d.fromEmail.toLowerCase() == memberEmail ||
+                      d.toEmail.toLowerCase() == memberEmail)
+                  .toList();
+
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            member.name,
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: theme.text),
+                          ),
+                          Text(
+                            'Paid: ${CurrencyUtils.formatCurrency(member.totalPaid, '₹')} • Share: ${CurrencyUtils.formatCurrency(member.totalShare, '₹')}',
+                            style: TextStyle(fontSize: 11, color: theme.secondaryText),
+                          ),
+                        ],
+                      ),
+                    ),
                     Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(
-                          member.name,
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: theme.text),
+                          member.netBalance > 0.01
+                              ? '+${CurrencyUtils.formatCurrency(member.netBalance, '₹')}'
+                              : (member.netBalance < -0.01
+                                  ? '-${CurrencyUtils.formatCurrency(member.netBalance.abs(), '₹')}'
+                                  : 'Settled'),
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: member.netBalance > 0.01
+                                ? Colors.green[400]
+                                : (member.netBalance < -0.01 ? Colors.redAccent : theme.secondaryText),
+                          ),
                         ),
-                        Text(
-                          'Paid: ${CurrencyUtils.formatCurrency(member.totalPaid, '₹')} • Share: ${CurrencyUtils.formatCurrency(member.totalShare, '₹')}',
-                          style: TextStyle(fontSize: 11, color: theme.secondaryText),
-                        ),
+                        if (matchingDebts.isNotEmpty && member.netBalance.abs() > 0.01) ...[
+                          const SizedBox(height: 4),
+                          GestureDetector(
+                            onTap: () => _handleMarkSettled(
+                              title: 'Settle ${member.name}\'s Share?',
+                              description:
+                                  'Mark all pending settlements for ${member.name} as settled?',
+                              settlements: matchingDebts
+                                  .map((d) => {
+                                        'fromEmail': d.fromEmail,
+                                        'fromName': d.fromName,
+                                        'toEmail': d.toEmail,
+                                        'toName': d.toName,
+                                        'amount': d.amount,
+                                      })
+                                  .toList(),
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: Colors.green.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                'Mark Settled',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.green[400],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
-                    ),
-                    Text(
-                      member.netBalance > 0.01
-                          ? '+${CurrencyUtils.formatCurrency(member.netBalance, '₹')}'
-                          : (member.netBalance < -0.01
-                              ? '-${CurrencyUtils.formatCurrency(member.netBalance.abs(), '₹')}'
-                              : 'Settled'),
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: member.netBalance > 0.01
-                            ? Colors.green[400]
-                            : (member.netBalance < -0.01 ? Colors.redAccent : theme.secondaryText),
-                      ),
                     ),
                   ],
                 ),

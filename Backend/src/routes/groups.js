@@ -12,8 +12,8 @@ router.use(authMiddleware);
  * Helper: Debt Simplification & Settlement Algorithm
  * Balances net amounts and matches debtors with creditors to minimize transactions.
  */
-function calculateSettlements(acceptedMembers, expenses) {
-  const memberBalances = {}; // email -> { name, email, userId, netBalance, totalPaid, totalShare }
+function calculateSettlements(acceptedMembers, expenses, recordedSettlements = []) {
+  const memberBalances = {}; // email -> { name, email, userId, netBalance, totalPaid, totalShare, settledDelta }
 
   for (const m of acceptedMembers) {
     const email = m.email.toLowerCase();
@@ -23,6 +23,7 @@ function calculateSettlements(acceptedMembers, expenses) {
       userId: m.user ? m.user.toString() : null,
       totalPaid: 0,
       totalShare: 0,
+      settledDelta: 0,
       netBalance: 0,
     };
   }
@@ -44,13 +45,27 @@ function calculateSettlements(acceptedMembers, expenses) {
     }
   }
 
-  // Calculate net balances (Net = TotalPaid - TotalShare)
+  // Apply recorded settlements
+  for (const st of recordedSettlements || []) {
+    const fromEmail = (st.fromEmail || '').toLowerCase();
+    const toEmail = (st.toEmail || '').toLowerCase();
+    const amt = Number(st.amount) || 0;
+    if (amt <= 0) continue;
+    if (memberBalances[fromEmail]) {
+      memberBalances[fromEmail].settledDelta += amt;
+    }
+    if (memberBalances[toEmail]) {
+      memberBalances[toEmail].settledDelta -= amt;
+    }
+  }
+
+  // Calculate net balances (Net = TotalPaid - TotalShare + SettledDelta)
   const debtors = [];
   const creditors = [];
 
   for (const email of Object.keys(memberBalances)) {
     const item = memberBalances[email];
-    item.netBalance = Math.round((item.totalPaid - item.totalShare) * 100) / 100;
+    item.netBalance = Math.round((item.totalPaid - item.totalShare + item.settledDelta) * 100) / 100;
 
     if (item.netBalance > 0.01) {
       creditors.push({ ...item, remaining: item.netBalance });
@@ -104,7 +119,7 @@ function calculateSettlements(acceptedMembers, expenses) {
  */
 function calculateAnalytics(group, expenses, currentEmail) {
   const acceptedMembers = group.members.filter((m) => m.status === 'accepted');
-  const { balances, settlements } = calculateSettlements(acceptedMembers, expenses);
+  const { balances, settlements } = calculateSettlements(acceptedMembers, expenses, group.settlements || []);
 
   const totalSpend = expenses.reduce((sum, e) => sum + e.amount, 0);
   const myEmail = (currentEmail || '').toLowerCase();
@@ -225,7 +240,7 @@ router.get('/', async (req, res) => {
       myGroups.map(async (group) => {
         const expenses = await Expense.find({ group: group._id });
         const acceptedMembers = group.members.filter((m) => m.status === 'accepted');
-        const { balances } = calculateSettlements(acceptedMembers, expenses);
+        const { balances } = calculateSettlements(acceptedMembers, expenses, group.settlements || []);
         const myStat = balances.find((b) => b.email === userEmail) || { netBalance: 0, totalPaid: 0 };
         const totalSpend = expenses.reduce((s, e) => s + e.amount, 0);
 
@@ -671,6 +686,77 @@ router.get('/:id/analytics', async (req, res) => {
   } catch (err) {
     console.error('[Groups] Get analytics error:', err);
     res.status(500).json({ success: false, message: 'Failed to compute analytics: ' + err.message });
+  }
+});
+
+/**
+ * 9b. POST /api/groups/:id/settle - Mark one or more settlement debts as settled
+ */
+router.post('/:id/settle', async (req, res) => {
+  try {
+    const group = await Group.findById(req.params.id);
+    if (!group) {
+      return res.status(404).json({ success: false, message: 'Group not found.' });
+    }
+
+    const userEmail = req.user.email.toLowerCase();
+    const currentMember = group.members.find(
+      (m) => m.email.toLowerCase() === userEmail && m.status === 'accepted'
+    );
+    if (!currentMember) {
+      return res.status(403).json({ success: false, message: 'Only accepted members can mark settlements.' });
+    }
+
+    const items = Array.isArray(req.body.settlements) && req.body.settlements.length > 0
+      ? req.body.settlements
+      : [req.body];
+
+    const acceptedByEmail = new Map(
+      group.members
+        .filter((m) => m.status === 'accepted')
+        .map((m) => [m.email.toLowerCase(), m])
+    );
+
+    const added = [];
+    for (const item of items) {
+      const fromEmail = (item.fromEmail || '').toString().toLowerCase().trim();
+      const toEmail = (item.toEmail || '').toString().toLowerCase().trim();
+      const amount = Math.round(parseFloat(item.amount) * 100) / 100;
+
+      if (!fromEmail || !toEmail || fromEmail === toEmail || isNaN(amount) || amount <= 0) {
+        continue;
+      }
+
+      const fromMember = acceptedByEmail.get(fromEmail);
+      const toMember = acceptedByEmail.get(toEmail);
+
+      const entry = {
+        fromEmail,
+        fromName: (item.fromName || fromMember?.name || fromEmail).toString().trim(),
+        toEmail,
+        toName: (item.toName || toMember?.name || toEmail).toString().trim(),
+        amount,
+        settledByEmail: userEmail,
+        settledAt: new Date(),
+      };
+      group.settlements.push(entry);
+      added.push(entry);
+    }
+
+    if (added.length === 0) {
+      return res.status(400).json({ success: false, message: 'No valid settlement entries provided.' });
+    }
+
+    group.updatedAt = new Date();
+    await group.save();
+
+    res.json({
+      success: true,
+      message: added.length === 1 ? 'Marked as settled.' : `${added.length} settlements marked as settled.`,
+    });
+  } catch (err) {
+    console.error('[Groups] Settle error:', err);
+    res.status(500).json({ success: false, message: 'Failed to mark as settled: ' + err.message });
   }
 });
 
